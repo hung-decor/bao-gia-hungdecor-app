@@ -1094,16 +1094,13 @@ export async function deleteFrameFromFirestore(frameId: string): Promise<boolean
   }
 }
 
-// 3. Fetch Frames from Firestore
+// 3. Fetch Frames from Firestore (Purely read-only)
 export async function fetchFramesFromFirestore(): Promise<{ frames: FrameSpecItem[]; updatedAt?: string } | null> {
   try {
-    purgeLegacy194FramesFromFirestoreAndStorage().catch(console.warn);
-
     const colRef = collection(db, 'hung_decor_frame_items');
     const snap = await getDocs(colRef);
     if (!snap.empty) {
       const frames: FrameSpecItem[] = [];
-      const legacyDocIdsToDelete: string[] = [];
 
       snap.forEach(d => {
         const item = d.data() as FrameSpecItem;
@@ -1125,24 +1122,18 @@ export async function fetchFramesFromFirestore(): Promise<{ frames: FrameSpecIte
           };
 
           if (
-            isLegacy194Frame(fullItem) ||
-            d.id === 'frame_ttm' ||
-            d.id === 'ttm' ||
-            d.id === 'frame_ttc' ||
-            d.id === 'ttc' ||
-            d.id === 'frame_titan1' ||
-            d.id === 'frame_titan2'
+            !isLegacy194Frame(fullItem) &&
+            d.id !== 'frame_ttm' &&
+            d.id !== 'ttm' &&
+            d.id !== 'frame_ttc' &&
+            d.id !== 'ttc' &&
+            d.id !== 'frame_titan1' &&
+            d.id !== 'frame_titan2'
           ) {
-            legacyDocIdsToDelete.push(d.id);
-          } else {
             frames.push(fullItem);
           }
         }
       });
-
-      if (legacyDocIdsToDelete.length > 0) {
-        Promise.all(legacyDocIdsToDelete.map(docId => deleteDoc(doc(db, 'hung_decor_frame_items', docId)))).catch(console.warn);
-      }
 
       if (frames.length > 0) {
         const completeFrames = migrateAndEnsureMikaFrames(frames);

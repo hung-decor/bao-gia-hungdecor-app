@@ -48,6 +48,7 @@ import {
   saveCatalogToFirestore
 } from '../firebase/dataService';
 import { isFreelanceMode } from '../hooks/usePriceMultiplier';
+import { auth } from '../firebase/config';
 
 export interface AppDataContextType {
   // Active pricing depending on client mode
@@ -204,8 +205,6 @@ export const AppDataProvider: React.FC<{ children: ReactNode }> = ({ children })
         }
         if (!hasFirestoreData) {
           setStudioPricing(initialPricing);
-          savePricingToFirestore(initialPricing).catch(console.warn);
-          hasFirestoreData = true;
         }
       }
 
@@ -218,28 +217,33 @@ export const AppDataProvider: React.FC<{ children: ReactNode }> = ({ children })
         }
         setFreelancePricing(resolvedFreelance);
       } else {
-        resolvedFreelance = generateDefaultFreelancePricing(loadedStudio);
+        if (typeof window !== 'undefined') {
+          const cached = localStorage.getItem('hung_decor_freelance_pricing');
+          if (cached) {
+            try {
+              resolvedFreelance = sanitizePricingState(JSON.parse(cached), true);
+            } catch (e) {
+              resolvedFreelance = generateDefaultFreelancePricing(loadedStudio);
+            }
+          } else {
+            resolvedFreelance = generateDefaultFreelancePricing(loadedStudio);
+          }
+        } else {
+          resolvedFreelance = generateDefaultFreelancePricing(loadedStudio);
+        }
         setFreelancePricing(resolvedFreelance);
-        saveFreelancePricingToFirestore(resolvedFreelance).catch(console.warn);
       }
 
-      // Tự động xuất bản và đồng bộ danh mục phẳng chuẩn (catalog_master) chạy ngầm khi khởi chạy
-      saveCatalogToFirestore(loadedStudio, resolvedFreelance).catch(console.warn);
-
-      // Proactively purge any legacy 194 frames from Firestore & localStorage
-      purgeLegacy194FramesFromFirestoreAndStorage().catch(console.warn);
+      // Khởi động chỉ ĐỌC - TUYỆT ĐỐI không gọi setDoc/updateDoc/deleteDoc khi khách xem bảng giá
 
       if (framesResult && framesResult.frames && framesResult.frames.length > 0) {
         const cleanedFrames = normalizeFramesList(framesResult.frames);
         setFrames(cleanedFrames);
-        saveFramesToFirestore(cleanedFrames).catch(console.warn);
         hasFirestoreData = true;
         if (framesResult.updatedAt && !lastUpdated) setLastUpdated(framesResult.updatedAt);
       } else {
         const defaultNormalized = normalizeFramesList(defaultFrames);
         setFrames(defaultNormalized);
-        saveFramesToFirestore(defaultNormalized).catch(console.warn);
-        hasFirestoreData = true;
       }
 
       if (realPhotosResult && Array.isArray(realPhotosResult.realPhotos)) {
@@ -383,15 +387,17 @@ export const AppDataProvider: React.FC<{ children: ReactNode }> = ({ children })
 
       const reordered = newFrames.map((f, idx) => ({ ...f, displayOrder: idx }));
 
-      if (deletedFrameId) {
+      if (deletedFrameId && auth?.currentUser) {
         deleteFrameFromFirestore(deletedFrameId).catch(err => {
           console.warn('Could not delete frame doc from Firestore:', err);
         });
       }
 
-      saveFramesToFirestore(reordered).catch(err => {
-        console.warn('Could not auto-save updated frames to Firestore:', err);
-      });
+      if (auth?.currentUser) {
+        saveFramesToFirestore(reordered).catch(err => {
+          console.warn('Could not auto-save updated frames to Firestore:', err);
+        });
+      }
 
       return reordered;
     });
@@ -419,10 +425,12 @@ export const AppDataProvider: React.FC<{ children: ReactNode }> = ({ children })
       targetFrame.notes = currentNotes;
       newFrames[targetIdx] = targetFrame;
       
-      // Immediately persist updated notes to Firestore
-      saveFramesToFirestore(newFrames).catch(err => {
-        console.warn('Could not auto-save deleted note to Firestore:', err);
-      });
+      // Persist updated notes to Firestore if authenticated
+      if (auth?.currentUser) {
+        saveFramesToFirestore(newFrames).catch(err => {
+          console.warn('Could not auto-save deleted note to Firestore:', err);
+        });
+      }
       return [...newFrames];
     });
   };
@@ -469,17 +477,19 @@ export const AppDataProvider: React.FC<{ children: ReactNode }> = ({ children })
           }
         }
 
-        // 2. Persist to Firestore database in background
-        Promise.all([
-          savePricingToFirestore(updatedStudio),
-          saveFreelancePricingToFirestore(updatedFreelance),
-          saveCatalogToFirestore(updatedStudio, updatedFreelance)
-        ]).then(() => {
-          setDataSource('firestore');
-          setLastUpdated(new Date().toISOString());
-        }).catch(err => {
-          console.warn('Could not auto-save deleted column to Firestore:', err);
-        });
+        // 2. Persist to Firestore database in background only if authenticated
+        if (auth?.currentUser) {
+          Promise.all([
+            savePricingToFirestore(updatedStudio),
+            saveFreelancePricingToFirestore(updatedFreelance),
+            saveCatalogToFirestore(updatedStudio, updatedFreelance)
+          ]).then(() => {
+            setDataSource('firestore');
+            setLastUpdated(new Date().toISOString());
+          }).catch(err => {
+            console.warn('Could not auto-save deleted column to Firestore:', err);
+          });
+        }
 
         return updatedFreelance;
       });
@@ -536,17 +546,19 @@ export const AppDataProvider: React.FC<{ children: ReactNode }> = ({ children })
           }
         }
 
-        // 2. Persist to Firestore database in background
-        Promise.all([
-          savePricingToFirestore(updatedStudio),
-          saveFreelancePricingToFirestore(updatedFreelance),
-          saveCatalogToFirestore(updatedStudio, updatedFreelance)
-        ]).then(() => {
-          setDataSource('firestore');
-          setLastUpdated(new Date().toISOString());
-        }).catch(err => {
-          console.warn('Could not auto-save added column to Firestore:', err);
-        });
+        // 2. Persist to Firestore database in background only if authenticated
+        if (auth?.currentUser) {
+          Promise.all([
+            savePricingToFirestore(updatedStudio),
+            saveFreelancePricingToFirestore(updatedFreelance),
+            saveCatalogToFirestore(updatedStudio, updatedFreelance)
+          ]).then(() => {
+            setDataSource('firestore');
+            setLastUpdated(new Date().toISOString());
+          }).catch(err => {
+            console.warn('Could not auto-save added column to Firestore:', err);
+          });
+        }
 
         return updatedFreelance;
       });

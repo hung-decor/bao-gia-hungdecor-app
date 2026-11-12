@@ -36,6 +36,14 @@ import {
   generateStandardFlatCatalog,
   publishStandardFlatCatalogToFirestore
 } from '../../firebase/dataService';
+import { auth, googleProvider } from '../../firebase/config';
+import { 
+  signInWithPopup, 
+  signInWithEmailAndPassword, 
+  signOut, 
+  onAuthStateChanged, 
+  User 
+} from 'firebase/auth';
 import { 
   Lock, 
   Unlock, 
@@ -43,6 +51,7 @@ import {
   Plus, 
   Trash2, 
   Edit3, 
+  Cloud,
   Upload, 
   Image as ImageIcon, 
   Check, 
@@ -143,6 +152,80 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onClose }) => {
     setTimeout(() => {
       setToastMessage(null);
     }, 3500);
+  };
+
+  // Firebase Cloud Authentication state
+  const [currentUser, setCurrentUser] = useState<User | null>(() => auth?.currentUser || null);
+  const [isAuthModalOpen, setIsAuthModalOpen] = useState<boolean>(false);
+  const [authEmail, setAuthEmail] = useState<string>('');
+  const [authPassword, setAuthPassword] = useState<string>('');
+  const [authLoading, setAuthLoading] = useState<boolean>(false);
+  const [authError, setAuthError] = useState<string>('');
+
+  React.useEffect(() => {
+    if (!auth) return;
+    const unsubscribe = onAuthStateChanged(auth, (user) => {
+      setCurrentUser(user);
+    });
+    return () => unsubscribe();
+  }, []);
+
+  const handleGoogleSignIn = async () => {
+    setAuthLoading(true);
+    setAuthError('');
+    try {
+      await signInWithPopup(auth, googleProvider);
+      showToast('Đăng nhập Google Admin thành công! Đã có quyền đồng bộ Cloud Firestore.');
+      setIsAuthModalOpen(false);
+    } catch (err: any) {
+      console.warn('Google Sign-In popup error/blocked:', err);
+      if (err.code === 'auth/popup-blocked' || err.code === 'auth/cancelled-popup-request') {
+        setAuthError('Cửa sổ đăng nhập Google bị trình duyệt chặn (do môi trường xem thử iframe). Bạn có thể đăng nhập bằng Email/Mật khẩu bên dưới!');
+        setIsAuthModalOpen(true);
+      } else {
+        setAuthError(err?.message || 'Lỗi khi đăng nhập bằng Google.');
+        setIsAuthModalOpen(true);
+      }
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
+  const handleEmailPasswordSignIn = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!authEmail.trim() || !authPassword) {
+      setAuthError('Vui lòng điền đầy đủ email và mật khẩu!');
+      return;
+    }
+    setAuthLoading(true);
+    setAuthError('');
+    try {
+      await signInWithEmailAndPassword(auth, authEmail.trim(), authPassword);
+      showToast('Đăng nhập Cloud thành công!');
+      setIsAuthModalOpen(false);
+    } catch (err: any) {
+      setAuthError(err?.message || 'Email hoặc mật khẩu không chính xác!');
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
+  const handleCloudSignOut = async () => {
+    try {
+      await signOut(auth);
+      showToast('Đã đăng xuất Cloud Admin.');
+    } catch (err) {
+      console.error('Sign out error:', err);
+    }
+  };
+
+  const requireCloudAuth = (): boolean => {
+    if (!currentUser) {
+      showToast('CẢNH BÁO: Vui lòng bấm [🔑 Đăng Nhập Google Admin] trên thanh menu trước khi lưu lên Cloud Firestore!', 'error');
+      setIsAuthModalOpen(true);
+      return false;
+    }
+    return true;
   };
 
   // Change Password State
@@ -327,6 +410,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onClose }) => {
   };
 
   const handleSaveReorderedFrames = async () => {
+    if (!requireCloudAuth()) return;
     try {
       const withOrder = reorderFramesList.map((f, idx) => ({
         ...f,
@@ -336,8 +420,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onClose }) => {
       setLocalFrames(withOrder);
       setIsReorderingFrames(false);
       showToast('Đã lưu thứ tự hiển thị mẫu khung mới thành công!');
-    } catch (e) {
-      showToast('Lỗi khi lưu thứ tự mẫu khung!', 'error');
+    } catch (e: any) {
+      showToast(`Lỗi khi lưu thứ tự mẫu khung: ${e?.message || e}`, 'error');
     }
   };
 
@@ -716,7 +800,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onClose }) => {
     const newFreelance = applyAddCol(localFreelancePricing);
     setLocalStudioPricing(newStudio);
     setLocalFreelancePricing(newFreelance);
-    saveAllPricing(newStudio, newFreelance).catch(console.warn);
+    if (currentUser) {
+      saveAllPricing(newStudio, newFreelance).catch(console.warn);
+    }
 
     setNewColumnTitle('');
     setIsAddingColumnModalOpen(false);
@@ -847,7 +933,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onClose }) => {
     const newFreelance = applyDeleteCol(localFreelancePricing);
     setLocalStudioPricing(newStudio);
     setLocalFreelancePricing(newFreelance);
-    saveAllPricing(newStudio, newFreelance).catch(console.warn);
+    if (currentUser) {
+      saveAllPricing(newStudio, newFreelance).catch(console.warn);
+    }
 
     showToast(`Đã xóa cột "${colTitle}" khỏi tất cả các bảng và tự động lưu!`);
   };
@@ -907,35 +995,38 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onClose }) => {
 
   // Save Pricing handler
   const handleSaveAllPricing = async () => {
+    if (!requireCloudAuth()) return;
     try {
       await saveAllPricing(localStudioPricing, localFreelancePricing);
       await publishStandardFlatCatalogToFirestore(localStudioPricing, localFreelancePricing);
       showToast('Đã lưu toàn bộ cấu trúc & đơn giá lên Firestore thành công!');
-    } catch (e) {
-      showToast('Lỗi khi lưu bảng giá lên Firestore. Vui lòng thử lại!', 'error');
+    } catch (e: any) {
+      showToast(`Lỗi khi lưu bảng giá lên Firestore: ${e?.message || e}`, 'error');
     }
   };
 
   // Save Frames handler
   const handleSaveAllFrames = async (newFramesList?: FrameSpecItem[]) => {
+    if (!requireCloudAuth()) return;
     const toSave = newFramesList || localFrames;
     try {
       await saveFrames(toSave);
       setLocalFrames(toSave);
       showToast('Đã lưu danh mục mẫu khung & chú thích lên Firestore thành công!');
-    } catch (e) {
-      showToast('Lỗi khi lưu khung lên Firestore!', 'error');
+    } catch (e: any) {
+      showToast(`Lỗi khi lưu khung lên Firestore: ${e?.message || e}`, 'error');
     }
   };
 
   // Handle Initial Data Seed
   const handleSeed = async () => {
+    if (!requireCloudAuth()) return;
     if (window.confirm('Bạn có chắc muốn đồng bộ / khởi tạo toàn bộ dữ liệu mẫu ban đầu lên Firestore?')) {
       try {
         await seedInitialData();
         showToast('Khởi tạo dữ liệu gốc lên Firestore thành công!');
-      } catch (e) {
-        showToast('Lỗi khởi tạo dữ liệu lên Firestore', 'error');
+      } catch (e: any) {
+        showToast(`Lỗi khởi tạo dữ liệu lên Firestore: ${e?.message || e}`, 'error');
       }
     }
   };
@@ -1055,10 +1146,52 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onClose }) => {
             </div>
           </div>
 
-          {/* Quick status & Logout */}
+          {/* Cloud Auth Status & Sign-in / Logout */}
           <div className="flex items-center gap-2 flex-wrap justify-end">
+            {currentUser ? (
+              <div className="flex items-center gap-2 bg-emerald-950/80 border border-emerald-500/50 rounded-xl px-2.5 py-1 text-xs text-emerald-300">
+                <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                <div className="flex flex-col text-left leading-tight">
+                  <span className="font-bold flex items-center gap-1 text-[11px]">
+                    <span className="text-emerald-400">✅ Đã xác thực Cloud:</span>
+                    <span className="text-white max-w-[150px] truncate" title={currentUser.email || ''}>{currentUser.email || 'Admin'}</span>
+                  </span>
+                  <span className="text-[9px] font-mono text-emerald-400/70">UID: {currentUser.uid.slice(0, 8)}...</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleCloudSignOut}
+                  title="Đăng xuất Firebase Cloud"
+                  className="ml-1 px-1.5 py-0.5 rounded bg-white/10 hover:bg-white/20 text-neutral-300 text-[10px] transition-colors cursor-pointer"
+                >
+                  Đăng xuất Cloud
+                </button>
+              </div>
+            ) : (
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={handleGoogleSignIn}
+                  disabled={authLoading}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-neutral-950 font-bold text-xs shadow-md transition-all cursor-pointer disabled:opacity-50 active:scale-95"
+                  title="Đăng nhập tài khoản Google Admin để đồng bộ dữ liệu lên Cloud Firestore"
+                >
+                  <Unlock className="w-3.5 h-3.5" />
+                  <span>🔑 Đăng Nhập Google Admin</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsAuthModalOpen(true)}
+                  className="text-[11px] text-neutral-400 hover:text-white px-2 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 border border-neutral-700 transition-colors"
+                  title="Đăng nhập bằng Email/Mật khẩu dự phòng khi popup bị chặn"
+                >
+                  Email/Pass
+                </button>
+              </div>
+            )}
+
             {lastUpdated && (
-              <span className="text-[11px] text-neutral-400 hidden md:inline">
+              <span className="text-[11px] text-neutral-400 hidden xl:inline">
                 Cập nhật: {new Date(lastUpdated).toLocaleTimeString('vi-VN')}
               </span>
             )}
@@ -1076,6 +1209,26 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onClose }) => {
 
       {/* Main Container */}
       <main className="flex-1 max-w-7xl w-full mx-auto p-4 sm:p-6 lg:p-8 space-y-6">
+
+        {/* Cloud Authentication Warning Banner if not logged in */}
+        {!currentUser && (
+          <div className="bg-amber-500/10 border border-amber-500/30 rounded-2xl p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-amber-200 text-xs shadow-lg">
+            <div className="flex items-center gap-2.5">
+              <AlertCircle className="w-4 h-4 text-amber-400 shrink-0" />
+              <span>
+                <strong>Bảo Mật Cloud:</strong> Bạn đang ở chế độ xem / chỉnh sửa cục bộ. Để lưu và đồng bộ bảng giá lên Firebase Firestore, vui lòng đăng nhập tài khoản Google Admin.
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={handleGoogleSignIn}
+              disabled={authLoading}
+              className="px-3.5 py-1.5 bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-neutral-950 font-bold rounded-xl transition-all shadow-md cursor-pointer shrink-0"
+            >
+              🔑 Đăng Nhập Google Admin
+            </button>
+          </div>
+        )}
 
         {/* Quick Link Sharing Box for Anh Hùng */}
         <div className="bg-neutral-900/90 border border-neutral-800 rounded-2xl p-4 sm:p-5 shadow-xl">
@@ -1380,12 +1533,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onClose }) => {
                     onClick={async () => {
                       const clonedRetail = generateDefaultFreelancePricing(localStudioPricing);
                       setLocalFreelancePricing(clonedRetail);
+                      if (!requireCloudAuth()) {
+                        showToast('Đã nhân bản giá sang Bảng Khách Lẻ (bộ nhớ tạm). Hãy đăng nhập Google Admin để lưu lên Cloud!');
+                        return;
+                      }
                       try {
                         await saveFreelancePricing(clonedRetail);
                         await publishStandardFlatCatalogToFirestore(localStudioPricing, clonedRetail);
                         showToast('Đã nhân bản toàn bộ giá Ảnh Mika & In Ép từ Bảng Studio sang Bảng Khách Lẻ và lưu Firestore!');
                       } catch (e: any) {
-                        showToast('Đã nhân bản giá từ Bảng Studio sang Bảng Khách Lẻ!', 'success');
+                        showToast(`Lỗi lưu Firestore: ${e?.message || e}`, 'error');
                       }
                     }}
                     disabled={isSaving}
@@ -1400,6 +1557,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onClose }) => {
                   <button
                     type="button"
                     onClick={async () => {
+                      if (!requireCloudAuth()) return;
                       try {
                         await saveStudioPricing(localStudioPricing);
                         await publishStandardFlatCatalogToFirestore(localStudioPricing, localFreelancePricing);
@@ -1418,6 +1576,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onClose }) => {
                   <button
                     type="button"
                     onClick={async () => {
+                      if (!requireCloudAuth()) return;
                       try {
                         await saveFreelancePricing(localFreelancePricing);
                         await publishStandardFlatCatalogToFirestore(localStudioPricing, localFreelancePricing);
@@ -1437,19 +1596,20 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onClose }) => {
                 <button
                   type="button"
                   onClick={async () => {
+                    if (!requireCloudAuth()) return;
                     try {
                       await saveAllPricing(localStudioPricing, localFreelancePricing);
                       await publishStandardFlatCatalogToFirestore(localStudioPricing, localFreelancePricing);
-                      showToast('Đã lưu toàn bộ Bảng Giá lên Firebase Firestore thành công!');
+                      showToast('Đã lưu & đồng bộ toàn bộ Bảng Giá lên Firebase Firestore thành công!');
                     } catch (e: any) {
                       showToast(`LỖI LƯU FIRESTORE: ${e?.message || e}. Dữ liệu chưa được lưu lên đám mây!`, 'error');
                     }
                   }}
                   disabled={isSaving}
-                  className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-white font-bold text-xs sm:text-sm border border-neutral-700 transition-all shadow-md cursor-pointer disabled:opacity-50"
+                  className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-bold text-xs sm:text-sm shadow-md transition-all cursor-pointer disabled:opacity-50"
                 >
-                  <Save className="w-4 h-4 text-[#E7C184]" />
-                  <span>Lưu Tất Cả Bảng Giá</span>
+                  <Cloud className="w-4 h-4 text-emerald-200" />
+                  <span>☁️ Lưu & Đồng Bộ Cloud Firestore</span>
                 </button>
               </div>
             </div>
@@ -3146,14 +3306,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onClose }) => {
                 <button
                   type="button"
                   onClick={async () => {
+                    if (!requireCloudAuth()) return;
                     try {
                       if (typeof window !== 'undefined') {
                         localStorage.setItem('hung_decor_real_photos', JSON.stringify(localRealPhotos));
                       }
                       await saveRealPhotos(localRealPhotos);
                       showToast('Đã lưu danh sách Ảnh Thực Tế lên Firestore thành công!');
-                    } catch (e) {
-                      showToast('Lỗi khi lưu danh sách ảnh thực tế!', 'error');
+                    } catch (e: any) {
+                      showToast(`Lỗi khi lưu danh sách ảnh thực tế: ${e?.message || e}`, 'error');
                     }
                   }}
                   disabled={isSaving}
@@ -3457,8 +3618,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onClose }) => {
                 <button
                   type="button"
                   onClick={async () => {
-                    await saveShopInfo(localShopInfo);
-                    showToast('Đã lưu thông tin xưởng lên Firestore!');
+                    if (!requireCloudAuth()) return;
+                    try {
+                      await saveShopInfo(localShopInfo);
+                      showToast('Đã lưu thông tin xưởng lên Firestore!');
+                    } catch (e: any) {
+                      showToast(`Lỗi khi lưu thông tin xưởng: ${e?.message || e}`, 'error');
+                    }
                   }}
                   disabled={isSaving}
                   className="px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs sm:text-sm transition-all shadow-md active:scale-95 flex items-center gap-2"
@@ -3816,6 +3982,105 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onClose }) => {
                 <span>Thêm Cột Ngay</span>
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Firebase Cloud Auth Modal */}
+      {isAuthModalOpen && (
+        <div className="fixed inset-0 z-50 bg-[#121110]/85 backdrop-blur-md flex items-center justify-center p-4">
+          <div className="bg-[#1C1917] border border-amber-500/30 rounded-2xl p-6 sm:p-7 max-w-md w-full shadow-2xl text-white space-y-4">
+            <div className="flex items-center justify-between pb-3 border-b border-white/10">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-amber-500/20 border border-amber-500/30 flex items-center justify-center text-amber-400">
+                  <Cloud className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="font-serif-display font-bold text-base text-white">Xác Thực Cloud Admin</h3>
+                  <p className="text-[11px] text-neutral-400">Ủy quyền ghi dữ liệu lên Firebase Firestore</p>
+                </div>
+              </div>
+              <button
+                onClick={() => setIsAuthModalOpen(false)}
+                className="p-1.5 rounded-lg text-neutral-400 hover:text-white hover:bg-white/10 transition-colors"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="text-xs text-neutral-300 bg-neutral-900/80 p-3 rounded-xl border border-neutral-800 leading-relaxed">
+              Theo Firestore Security Rules mới của xưởng, khách xem chỉ có quyền đọc (read). Mọi thao tác lưu giá hoặc danh mục khung lên Cloud yêu cầu xác thực tài khoản Google Admin.
+            </div>
+
+            {authError && (
+              <div className="p-3 rounded-xl bg-red-950/50 border border-red-500/40 text-red-200 text-xs flex items-start gap-2">
+                <AlertCircle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
+                <span>{authError}</span>
+              </div>
+            )}
+
+            <button
+              type="button"
+              onClick={handleGoogleSignIn}
+              disabled={authLoading}
+              className="w-full py-3 px-4 rounded-xl font-bold text-xs sm:text-sm text-neutral-950 bg-gradient-to-r from-amber-400 via-amber-300 to-amber-500 hover:from-amber-300 hover:to-amber-400 transition-all shadow-lg flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+            >
+              <Unlock className="w-4 h-4" />
+              <span>{authLoading ? 'Đang xác thực...' : 'Đăng Nhập Nhanh Bằng Tài Khoản Google'}</span>
+            </button>
+
+            <div className="relative flex py-1 items-center">
+              <div className="flex-grow border-t border-neutral-800"></div>
+              <span className="flex-shrink mx-3 text-[10px] text-neutral-500 uppercase tracking-wider font-semibold">
+                Hoặc Email / Mật Khẩu Dự Phòng
+              </span>
+              <div className="flex-grow border-t border-neutral-800"></div>
+            </div>
+
+            <form onSubmit={handleEmailPasswordSignIn} className="space-y-3">
+              <div>
+                <label className="block text-[11px] font-semibold text-neutral-400 mb-1">
+                  EMAIL ADMIN
+                </label>
+                <input
+                  type="email"
+                  value={authEmail}
+                  onChange={(e) => setAuthEmail(e.target.value)}
+                  placeholder="admin@hungdecor.com"
+                  className="w-full bg-neutral-900 border border-neutral-700 rounded-xl px-3.5 py-2 text-xs text-white focus:outline-none focus:border-amber-400"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-semibold text-neutral-400 mb-1">
+                  MẬT KHẨU
+                </label>
+                <input
+                  type="password"
+                  value={authPassword}
+                  onChange={(e) => setAuthPassword(e.target.value)}
+                  placeholder="••••••••"
+                  className="w-full bg-neutral-900 border border-neutral-700 rounded-xl px-3.5 py-2 text-xs text-white focus:outline-none focus:border-amber-400"
+                />
+              </div>
+
+              <div className="flex items-center gap-2.5 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setIsAuthModalOpen(false)}
+                  className="flex-1 py-2 rounded-xl text-xs font-semibold text-neutral-300 bg-white/10 hover:bg-white/15 transition-colors"
+                >
+                  Đóng
+                </button>
+                <button
+                  type="submit"
+                  disabled={authLoading}
+                  className="flex-1 py-2 rounded-xl text-xs font-bold text-white bg-neutral-800 hover:bg-neutral-700 border border-neutral-700 transition-colors disabled:opacity-50"
+                >
+                  {authLoading ? 'Đang xử lý...' : 'Đăng Nhập'}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}
