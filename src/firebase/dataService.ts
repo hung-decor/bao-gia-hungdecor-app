@@ -572,6 +572,14 @@ export async function savePricingToFirestore(pricing: FullPricingState): Promise
     if (typeof window !== 'undefined') {
       try {
         localStorage.setItem('hung_decor_custom_pricing', JSON.stringify(toSave));
+        localStorage.setItem(
+          'pricing_cache_studio',
+          JSON.stringify({
+            version: PRICING_VERSION,
+            cachedAt: new Date().toISOString(),
+            data: toSave,
+          })
+        );
         localStorage.setItem('hung_decor_material_cols', JSON.stringify(matCols));
         if (toSave.tabLabels) {
           localStorage.setItem('hung_decor_tab_labels', JSON.stringify(toSave.tabLabels));
@@ -899,7 +907,14 @@ export async function saveFreelancePricingToFirestore(pricing: FullPricingState)
 
     if (typeof window !== 'undefined') {
       try {
+        const wrappedRetailCache = JSON.stringify({
+          version: KHACH_LE_PRICING_VERSION,
+          cachedAt: new Date().toISOString(),
+          data: toSave,
+        });
         localStorage.setItem('hung_decor_freelance_pricing', JSON.stringify(toSave));
+        localStorage.setItem('pricing_cache_freelance', wrappedRetailCache);
+        localStorage.setItem('pricing_cache_retail', wrappedRetailCache);
         localStorage.setItem('hung_decor_khach_le_version', KHACH_LE_PRICING_VERSION);
         localStorage.setItem('hung_decor_material_cols', JSON.stringify(matCols));
         if (toSave.tabLabels) {

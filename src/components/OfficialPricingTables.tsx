@@ -1,6 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import { useAppData } from '../context/AppDataContext';
-import { usePriceMultiplier, applyMultiplier, useIsFreelanceMode } from '../hooks/usePriceMultiplier';
+import { usePriceMultiplier, applyMultiplier } from '../hooks/usePriceMultiplier';
 import { getAllMaterialTabs, getMaterialColumns } from '../firebase/dataService';
 
 interface OfficialPricingTablesProps {
@@ -11,8 +11,19 @@ interface OfficialPricingTablesProps {
 export const OfficialPricingTables: React.FC<OfficialPricingTablesProps> = ({
   zaloTho
 }) => {
-  const { pricing, frames } = useAppData();
-  const isRetailView = useIsFreelanceMode();
+  const {
+    pricing,
+    frames,
+    pricingMode,
+    isLoading,
+    isPricingLoading,
+    isPricingReady,
+    pricingLoadError,
+    reloadFromFirestore,
+  } = useAppData();
+  const isRetailView = pricingMode !== 'studio';
+  const showPricingSkeleton = !isPricingReady && (isLoading || isPricingLoading);
+  const showPricingError = !isPricingReady && !isLoading && !isPricingLoading;
   const allMaterialTabs = useMemo(() => getAllMaterialTabs(pricing, isRetailView), [pricing, isRetailView]);
   const [activeTab, setActiveTab] = useState<string>(() => allMaterialTabs[0]?.id || 'mika-pho-thong');
   const multiplier = usePriceMultiplier();
@@ -171,7 +182,56 @@ export const OfficialPricingTables: React.FC<OfficialPricingTablesProps> = ({
           </div>
 
           <div className="overflow-x-auto max-w-full relative p-1">
-            
+            {showPricingSkeleton ? (
+              <div className="p-4 sm:p-6 space-y-4" role="status" aria-live="polite">
+                <div className="flex items-center justify-center gap-2.5 py-2 text-xs sm:text-sm font-semibold text-[#936B34]">
+                  <span className="inline-block w-4 h-4 rounded-full border-2 border-[#936B34] border-t-transparent animate-spin" />
+                  <span>Đang tải bảng giá...</span>
+                </div>
+
+                {/* Skeleton table header */}
+                <div className="grid grid-cols-5 sm:grid-cols-6 gap-2 pb-2 border-b border-[#E7E2DA]">
+                  {Array.from({ length: 6 }).map((_, idx) => (
+                    <div
+                      key={`sk-head-${idx}`}
+                      className={`h-8 rounded-lg bg-[#EFEAE2] animate-pulse ${idx === 5 ? 'hidden sm:block' : ''}`}
+                    />
+                  ))}
+                </div>
+
+                {/* Skeleton table rows */}
+                <div className="space-y-2.5">
+                  {Array.from({ length: 8 }).map((_, rowIdx) => (
+                    <div key={`sk-row-${rowIdx}`} className="grid grid-cols-5 sm:grid-cols-6 gap-2 items-center">
+                      <div className="h-7 rounded-md bg-[#E7E2DA]/80 animate-pulse" />
+                      {Array.from({ length: 5 }).map((__, colIdx) => (
+                        <div
+                          key={`sk-cell-${rowIdx}-${colIdx}`}
+                          className={`h-7 rounded-md bg-[#F4F0E8] animate-pulse ${colIdx === 4 ? 'hidden sm:block' : ''}`}
+                        />
+                      ))}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ) : showPricingError ? (
+              <div className="p-8 sm:p-10 text-center space-y-3">
+                <p className="text-sm font-semibold text-[#1C1917]">
+                  {pricingLoadError || 'Chưa thể tải bảng giá lúc này.'}
+                </p>
+                <p className="text-xs text-[#78716C]">
+                  Vui lòng kiểm tra kết nối mạng và nhấn nút bên dưới để tải lại bảng giá mới nhất.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => reloadFromFirestore()}
+                  className="inline-flex items-center justify-center px-4 py-2 rounded-xl text-xs font-bold bg-[#1C1917] text-white hover:bg-[#38332E] transition-colors cursor-pointer"
+                >
+                  Tải lại bảng giá
+                </button>
+              </div>
+            ) : (
+            <>
             {activeTabItem && (activeTabItem.type === 'goLuaBoVien' || activeTabItem.id === 'go-lua') && (
               <div className="max-w-2xl mx-auto">
                 <table className="w-full text-center text-xs border-collapse">
@@ -359,6 +419,9 @@ export const OfficialPricingTables: React.FC<OfficialPricingTablesProps> = ({
                   </div>
                 </div>
               </div>
+            )}
+
+            </>
             )}
 
           </div>

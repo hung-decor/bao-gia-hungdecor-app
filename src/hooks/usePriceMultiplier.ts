@@ -9,26 +9,67 @@ export function getPriceMultiplier(): number {
   return 1.0;
 }
 
+export type PricingMode = 'studio' | 'freelance' | 'retail';
+
 /**
- * Checks if current view is in Khách Lẻ / Báo Giá Dịch Vụ mode (?mode=baogia, ?mode=khachle, ?mode=freelance).
+ * Reads URL ?mode= parameter synchronously to determine pricing mode before first render.
+ * Supported values:
+ * - 'retail' / 'khachle' -> 'retail'
+ * - 'freelance' / 'baogia' / 'dichvu' -> 'freelance'
+ * - 'studio' or default -> 'studio'
  */
-export function isFreelanceMode(): boolean {
-  if (typeof window === 'undefined') return false;
+export function getPricingMode(): PricingMode {
+  if (typeof window === 'undefined') return 'studio';
   const searchParams = new URLSearchParams(window.location.search);
-  const mode = searchParams.get('mode')?.toLowerCase();
-  return (
-    mode === 'freelance' ||
+  const mode = searchParams.get('mode')?.toLowerCase().trim();
+  if (
+    mode === 'retail' ||
     mode === 'khachle' ||
+    searchParams.has('retail') ||
+    searchParams.has('khachle')
+  ) {
+    return 'retail';
+  }
+  if (
+    mode === 'freelance' ||
     mode === 'baogia' ||
     mode === 'dichvu' ||
     searchParams.has('freelance') ||
-    searchParams.has('khachle') ||
     searchParams.has('baogia')
-  );
+  ) {
+    return 'freelance';
+  }
+  return 'studio';
+}
+
+export function usePricingMode(): PricingMode {
+  const [pricingMode, setPricingMode] = useState<PricingMode>(() => getPricingMode());
+
+  useEffect(() => {
+    const handleLocationChange = () => {
+      setPricingMode(getPricingMode());
+    };
+
+    window.addEventListener('popstate', handleLocationChange);
+    window.addEventListener('hashchange', handleLocationChange);
+    return () => {
+      window.removeEventListener('popstate', handleLocationChange);
+      window.removeEventListener('hashchange', handleLocationChange);
+    };
+  }, []);
+
+  return pricingMode;
+}
+
+/**
+ * Checks if current view is in Khách Lẻ / Freelance / Retail mode (?mode=freelance, ?mode=retail, ?mode=khachle, ?mode=baogia).
+ */
+export function isFreelanceMode(): boolean {
+  return getPricingMode() !== 'studio';
 }
 
 export function useIsFreelanceMode(): boolean {
-  const [isFreelance, setIsFreelance] = useState<boolean>(isFreelanceMode());
+  const [isFreelance, setIsFreelance] = useState<boolean>(() => isFreelanceMode());
 
   useEffect(() => {
     const handleLocationChange = () => {

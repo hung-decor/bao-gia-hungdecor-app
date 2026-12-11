@@ -9,8 +9,10 @@ interface MobileQuickQuoterProps {
 }
 
 export const MobileQuickQuoter: React.FC<MobileQuickQuoterProps> = ({ zaloTho }) => {
-  const { pricing } = useAppData();
-  const allMaterialTabs = useMemo(() => getAllMaterialTabs(pricing), [pricing]);
+  const { pricing, pricingMode, isLoading, isPricingLoading, isPricingReady } = useAppData();
+  const isRetailView = pricingMode !== 'studio';
+  const showSkeleton = !isPricingReady && (isLoading || isPricingLoading);
+  const allMaterialTabs = useMemo(() => getAllMaterialTabs(pricing, isRetailView), [pricing, isRetailView]);
 
   // All standard sizes sorted and derived dynamically from active pricing datasets
   const allAvailableSizes = useMemo(() => {
@@ -245,7 +247,16 @@ export const MobileQuickQuoter: React.FC<MobileQuickQuoterProps> = ({ zaloTho })
               <span className="text-[9px] bg-white/10 px-1 rounded text-neutral-300 font-sans">Chuẩn Lab</span>
             </div>
             <div className="flex items-baseline gap-2">
-              {totalPrice !== null ? (
+              {showSkeleton ? (
+                <div className="flex items-center gap-2">
+                  <div className="h-7 w-32 rounded-md bg-white/15 animate-pulse" />
+                  <span className="text-xs text-[#E7C184]">Đang tải bảng giá...</span>
+                </div>
+              ) : !isPricingReady ? (
+                <span className="text-sm font-semibold text-amber-300">
+                  Đang cập nhật bảng giá...
+                </span>
+              ) : totalPrice !== null ? (
                 <>
                   <span className="text-2xl sm:text-3xl font-extrabold text-white font-mono tracking-tight">
                     {totalPrice.toLocaleString('vi-VN')}
