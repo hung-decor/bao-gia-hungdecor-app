@@ -108,8 +108,7 @@ export const albumPricingData: AlbumPriceRow[] = [
 // Backwards compatibility alias
 export const anh4KPricingData = albumPricingData as any;
 
-// Danh mục 10 mẫu khung thuộc Tab 1. Ảnh Mika của xưởng Hùng Decor 2026:
-// (Bo Viền, Khung KX, Khung HT10, Khung K12, Bản khung 2.5cm, Bản khung 4cm, Bản khung 8cm, Khung bản 10cm, Khung nhôm Titan M, Khung nhôm Titan C)
+// Danh mục mẫu khung mặc định (KHÔNG chứa đường dẫn ảnh tĩnh cũ của Tiệm In 194; ảnh thực tế tải từ Firestore)
 export const frameReferenceGuide: FrameSpecItem[] = [
   {
     id: 'frame_boVien',
@@ -119,7 +118,7 @@ export const frameReferenceGuide: FrameSpecItem[] = [
     description: 'Quy cách Bo viền chuyên dụng của xưởng Hùng Decor: Viền bọc ôm sát viền mép ảnh Gỗ Lụa hoặc Mika, giúp bảo vệ chống sứt mẻ va đập, tạo viền hoàn thiện gọn gàng, thanh thoát mà không cần lắp khung ngoài.',
     suitableFor: 'Ảnh Mika, Ảnh Gỗ Lụa để bàn, ảnh treo tường tối giản không dùng khung ngoài.',
     variants: 'Viền trắng, viền đen, viền vân gỗ',
-    hasRealPhotos: true,
+    hasRealPhotos: false,
     images: [],
     notes: [
       { id: 'note_boVien_1', text: 'Bảo vệ cạnh ảnh chống sứt mép, độ bền cao' }
@@ -134,13 +133,8 @@ export const frameReferenceGuide: FrameSpecItem[] = [
     description: 'Hệ Khung KX của xưởng Hùng Decor: Cấu trúc khung úp mặt phẳng và chỉ nổi truyền thống, gồm các mẫu màu Cánh gián viền vàng (bản 3cm cứng cáp), Vân gỗ đậm mộc mạc, Đen trơn hiện đại và Trắng sáng tinh tế (bản 2cm). Phù hợp tối ưu từ ảnh để bàn đến kích thước 40x60.',
     suitableFor: 'Ảnh cụ ông cụ bà, ảnh phục chế truyền thống, ảnh gia đình, chân dung studio cỡ vừa và nhỏ.',
     variants: 'Cánh gián viền vàng, Vân gỗ đậm, Đen trơn, Trắng sáng',
-    hasRealPhotos: true,
-    images: [
-      { id: 'img_kx_1', name: 'Khung KX: Cánh gián viền vàng (3cm)', url: '/images/frames/khung-k0.jpg', colorHex: '#4A2A16', tag: 'KX Cánh gián' },
-      { id: 'img_kx_2', name: 'Khung KX: Vân gỗ đậm (2cm)', url: '/images/frames/khung-k1.jpg', colorHex: '#5C381E', tag: 'KX Vân gỗ' },
-      { id: 'img_kx_3', name: 'Khung KX: Đen trơn (2cm)', url: '/images/frames/khung-k2.jpg', colorHex: '#1F1D1B', tag: 'KX Đen trơn' },
-      { id: 'img_kx_4', name: 'Khung KX: Trắng sáng (2cm)', url: '/images/frames/khung-k3.jpg', colorHex: '#FFFFFF', tag: 'KX Trắng' }
-    ],
+    hasRealPhotos: false,
+    images: [],
     notes: [
       { id: 'note_kx_1', text: 'Bản rộng 2.0cm - 3.0cm gia công chắc chắn chống cong vênh' },
       { id: 'note_kx_2', text: 'Tối ưu cho ảnh để bàn và ảnh treo tường đến cỡ 40x60' }
@@ -155,13 +149,8 @@ export const frameReferenceGuide: FrameSpecItem[] = [
     description: 'Hệ Khung HT10 cao cấp xưởng Hùng Decor: Dạng khung hộp phong cách Hàn Quốc với thành khung cao 3.5cm tạo chiều sâu 3D sang trọng, bản mặt nhìn chính diện chỉ 1.0cm thanh mảnh, hiện đại mà cực kỳ đầm chắc. Gồm 4 tông màu: Trắng bóng nhẹ, Đen sang trọng, Vân gỗ Caffe trầm và Gỗ nhạt tự nhiên.',
     suitableFor: 'Ảnh cưới phong cách Hàn Quốc, ảnh thời trang, ảnh gia đình ấm cúng và phối cùng dòng ảnh Mika cao cấp.',
     variants: 'Trắng tinh tế, Đen huyền bí, Caffe trầm, Gỗ nhạt tự nhiên',
-    hasRealPhotos: true,
-    images: [
-      { id: 'img_ht10_1', name: 'Khung HT10: Trắng Hàn Quốc', url: '/images/frames/khung-k4.JPG', colorHex: '#FFFFFF', tag: 'HT10 Trắng' },
-      { id: 'img_ht10_2', name: 'Khung HT10: Đen Hàn Quốc', url: '/images/frames/khung-k5.JPG', colorHex: '#1F1E1D', tag: 'HT10 Đen' },
-      { id: 'img_ht10_3', name: 'Khung HT10: Caffe trầm', url: '/images/frames/khung-k6-caffe.JPG', colorHex: '#3F281D', tag: 'HT10 Caffe' },
-      { id: 'img_ht10_4', name: 'Khung HT10: Gỗ nhạt tự nhiên', url: '/images/frames/khung-k6-nhat1.jpg', colorHex: '#A8815F', tag: 'HT10 Gỗ nhạt' }
-    ],
+    hasRealPhotos: false,
+    images: [],
     notes: [
       { id: 'note_ht10_1', text: 'Thành khung cao 3.5cm tạo hiệu ứng khối 3D sâu và sang trọng' },
       { id: 'note_ht10_2', text: 'Mặt viền 1.0cm thanh thoát, kết cấu xương gỗ gia cố chịu lực cao' }
@@ -176,10 +165,8 @@ export const frameReferenceGuide: FrameSpecItem[] = [
     description: 'Hệ Khung K12 truyền thống xưởng Hùng Decor: Tông màu vân gỗ cánh gián sang trọng, điểm xuyết đường chỉ đen và hoa văn chìm tinh xảo. Bản rộng 5.5cm tạo độ đầm và bề thế vượt trội, giúp tranh sau khi vào khung trông uy nghi, đĩnh đạc.',
     suitableFor: 'Ảnh đại gia đình nhiều thế hệ, ảnh chân dung truyền thống trang trọng, tranh nghệ thuật khổ lớn.',
     variants: 'Cánh gián vân gỗ điểm viền chỉ đen (Bản rộng 5.5cm)',
-    hasRealPhotos: true,
-    images: [
-      { id: 'img_k12_1', name: 'Khung K12: Cánh gián chỉ đen (Bản 5.5cm)', url: '/images/frames/khung-k10.JPG', colorHex: '#4A2A1A', tag: 'Khung K12' }
-    ],
+    hasRealPhotos: false,
+    images: [],
     notes: [
       { id: 'note_k12_1', text: 'Bản rộng 5.5cm bề thế, giúp tăng khoảng 10cm kích thước phủ bì' },
       { id: 'note_k12_2', text: 'Gia cố hậu chống ẩm mốc cho ảnh phóng đại gia đình' }
@@ -194,7 +181,7 @@ export const frameReferenceGuide: FrameSpecItem[] = [
     description: 'Hệ Bản khung 2.5cm của xưởng Hùng Decor: Độ rộng viền 2.5cm cân đối, mang lại vẻ đẹp thanh lịch, gọn gàng và chống cong vênh tối ưu cho dòng Ảnh Mika.',
     suitableFor: 'Ảnh chân dung, ảnh cưới hiện đại, ảnh gia đình cỡ vừa và nhỏ.',
     variants: 'Đen, Trắng, Vân gỗ tự nhiên, Cánh gián',
-    hasRealPhotos: true,
+    hasRealPhotos: false,
     images: [],
     notes: [
       { id: 'note_b25_1', text: 'Bản rộng 2.5cm gọn gàng, thanh thoát cho mọi không gian' }
@@ -209,7 +196,7 @@ export const frameReferenceGuide: FrameSpecItem[] = [
     description: 'Hệ Bản khung 4cm của xưởng Hùng Decor: Bản phào rộng 4.0cm tạo điểm nhấn sang trọng, đầm chắc cho bức ảnh mà vẫn giữ nét tinh tế cho không gian trưng bày.',
     suitableFor: 'Ảnh cưới cổng, ảnh gia đình treo phòng khách, ảnh thờ trang trọng.',
     variants: 'Cánh gián, Vân gỗ trầm, Trắng viền vàng, Đen hiện đại',
-    hasRealPhotos: true,
+    hasRealPhotos: false,
     images: [],
     notes: [
       { id: 'note_b4_1', text: 'Bản rộng 4.0cm đầm chắc, chịu lực tốt cho ảnh treo tường' }
@@ -224,7 +211,7 @@ export const frameReferenceGuide: FrameSpecItem[] = [
     description: 'Hệ Bản khung 8cm của xưởng Hùng Decor: Phào khung bản lớn 8.0cm bề thế, tôn vinh chiều sâu và sự uy nghi cho các tác phẩm Ảnh Mika khổ lớn.',
     suitableFor: 'Ảnh đại gia đình, ảnh phóng lớn phòng khách, sảnh tiệc và hội trường.',
     variants: 'Cánh gián cổ điển, Vân gỗ cao cấp, Hoa văn tân cổ điển',
-    hasRealPhotos: true,
+    hasRealPhotos: false,
     images: [],
     notes: [
       { id: 'note_b8_1', text: 'Bản phào 8.0cm bề thế, phù hợp cho ảnh phóng kích thước lớn' }
@@ -239,10 +226,8 @@ export const frameReferenceGuide: FrameSpecItem[] = [
     description: 'Hệ Khung Bản 10cm bề thế đẳng cấp của xưởng Hùng Decor: Tông màu gỗ cánh gián cổ điển, chạy đường chỉ đen và rãnh khuyết chìm tinh tế. Ít bám bụi, cực kỳ chắc chắn, toát lên vẻ uy nghi trang trọng cho không gian phòng khách lớn hay hội trường.',
     suitableFor: 'Ảnh đại gia đình, tranh treo phòng khách lớn, ảnh vinh danh và ảnh truyền thống cỡ đại.',
     variants: 'Cánh gián cổ điển chạy chỉ đen & rãnh khuyết chìm (Bản đại 10cm)',
-    hasRealPhotos: true,
-    images: [
-      { id: 'img_b10_1', name: 'Khung Bản 10cm: Cánh gián chỉ đen', url: '/images/frames/khung-k11.jpg', colorHex: '#4E2712', tag: 'Khung Bản 10cm' }
-    ],
+    hasRealPhotos: false,
+    images: [],
     notes: [
       { id: 'note_b10_1', text: 'Bản đại 10cm siêu chắc, tăng khoảng 20cm kích thước phủ bì ảnh' },
       { id: 'note_b10_2', text: 'Hệ khung gỗ đầm nặng, phù hợp kích thước từ 60x90 trở lên' }

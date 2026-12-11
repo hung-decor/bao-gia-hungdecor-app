@@ -92,7 +92,7 @@ const isTab1MikaFrame = (f: FrameSpecItem): boolean => {
 };
 
 export const FrameReferenceGuide: React.FC = () => {
-  const { frames: rawFrames } = useAppData();
+  const { frames: rawFrames, isFramesLoading } = useAppData();
   const isRetailView = useIsFreelanceMode();
   const frameReferenceGuide = React.useMemo(() => {
     return [...rawFrames]
@@ -262,6 +262,44 @@ export const FrameReferenceGuide: React.FC = () => {
         </div>
 
         {/* Frame Cards Grid */}
+        {isFramesLoading && frameReferenceGuide.length === 0 ? (
+          <div className="space-y-4 w-full max-w-full" role="status" aria-live="polite">
+            <div className="flex items-center justify-center gap-2.5 py-1 text-xs sm:text-sm font-semibold text-[#936B34]">
+              <span className="inline-block w-4 h-4 rounded-full border-2 border-[#936B34] border-t-transparent animate-spin" />
+              <span>Đang tải danh mục mẫu khung...</span>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 w-full max-w-full">
+              {Array.from({ length: 8 }).map((_, idx) => (
+                <div
+                  key={`frame-skeleton-${idx}`}
+                  className="bg-[#FAF9F5] rounded-2xl border border-[#E7E2DA] p-4 sm:p-5 flex flex-col justify-between space-y-3 shadow-xs w-full max-w-full"
+                >
+                  <div>
+                    <div className="flex items-center justify-between pb-2.5 border-b border-[#EFEAE2]">
+                      <div className="h-6 w-24 rounded bg-[#E7E2DA] animate-pulse" />
+                    </div>
+                    <div className="mt-3 aspect-[4/3] rounded-xl bg-[#EFEAE2] animate-pulse" />
+                    <div className="pt-3 space-y-2">
+                      <div className="h-4 w-3/4 rounded bg-[#E7E2DA] animate-pulse" />
+                      <div className="h-3 w-1/2 rounded bg-[#EFEAE2] animate-pulse" />
+                      <div className="h-3 w-full rounded bg-[#F4F0E8] animate-pulse" />
+                      <div className="h-3 w-5/6 rounded bg-[#F4F0E8] animate-pulse" />
+                    </div>
+                  </div>
+                  <div className="pt-2.5 border-t border-[#EFEAE2]">
+                    <div className="h-3 w-2/3 rounded bg-[#EFEAE2] animate-pulse" />
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        ) : displayedFrames.length === 0 ? (
+          <div className="py-10 px-4 text-center rounded-2xl border border-dashed border-[#E7E2DA] bg-[#FAF9F5]">
+            <p className="text-sm font-medium text-[#57534E]">
+              Chưa có mẫu khung nào được hiển thị. Vui lòng cập nhật mẫu khung trong trang Quản trị.
+            </p>
+          </div>
+        ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 w-full max-w-full">
           {displayedFrames.map((item) => {
             const originalIndex = frameReferenceGuide.findIndex(f => f.code === item.code);
@@ -356,6 +394,7 @@ export const FrameReferenceGuide: React.FC = () => {
             );
           })}
         </div>
+        )}
 
         {/* Lightbox Modal with Direct Real Photo View */}
         {activeItem && (

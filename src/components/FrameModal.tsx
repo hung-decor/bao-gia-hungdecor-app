@@ -136,14 +136,21 @@ export const FrameModal: React.FC<FrameModalProps> = ({
             </div>
           )}
 
-          {/* Direct <img> Display - Completely Replaces Any SVG */}
-          <div className="w-full max-h-[58vh] sm:max-h-[62vh] bg-black/90 rounded-2xl border border-neutral-800 flex items-center justify-center relative overflow-hidden group p-2">
-            <img
-              src={encodeURI(rawUrl)}
-              alt={`${frame.name} - ${currentImage?.name || ''}`}
-              className="max-h-[54vh] sm:max-h-[58vh] w-auto max-w-full object-contain mx-auto rounded-lg shadow-2xl transition-opacity duration-200"
-              loading="eager"
-            />
+          {/* Direct <img> Display or clean placeholder when no image URL */}
+          <div className="w-full max-h-[58vh] sm:max-h-[62vh] bg-black/90 rounded-2xl border border-neutral-800 flex items-center justify-center relative overflow-hidden group p-2 min-h-[240px]">
+            {rawUrl ? (
+              <img
+                src={encodeURI(rawUrl)}
+                alt={`${frame.name} - ${currentImage?.name || ''}`}
+                className="max-h-[54vh] sm:max-h-[58vh] w-auto max-w-full object-contain mx-auto rounded-lg shadow-2xl transition-opacity duration-200"
+                loading="eager"
+              />
+            ) : (
+              <div className="text-center py-10 px-4 text-neutral-400 text-xs">
+                <Camera className="w-8 h-8 mx-auto mb-2 text-[#E7C184]/70" />
+                <div>Chưa có ảnh mẫu cho khung này</div>
+              </div>
+            )}
 
 
             {/* Previous Frame Navigation Button */}

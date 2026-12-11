@@ -250,6 +250,18 @@ export const SECURITY_DOC = 'security';
 export const GALLERY_REAL_PHOTOS_DOC = 'gallery_real_photos';
 export const GALLERY_VERSION = '2026_REAL_PHOTOS_V1';
 
+export function isLegacy194ImageUrl(url?: string): boolean {
+  if (!url) return true;
+  const trimmed = String(url).trim().toLowerCase();
+  if (!trimmed) return true;
+  return (
+    trimmed.startsWith('/images/frames/') ||
+    trimmed.includes('/images/frames/') ||
+    trimmed.includes('assets/aistudio/image_0aa1ea00') ||
+    trimmed.includes('assets/aistudio/image_8f3135c6')
+  );
+}
+
 // Fetch Real Customer Photos from Firestore
 export async function fetchRealPhotosFromFirestore(): Promise<{ realPhotos: RealGalleryPhoto[]; updatedAt?: string } | null> {
   try {
@@ -258,23 +270,13 @@ export async function fetchRealPhotosFromFirestore(): Promise<{ realPhotos: Real
     if (snap.exists()) {
       const d = snap.data();
       if (Array.isArray(d.photosList)) {
+        const cleaned = d.photosList.filter(
+          (p: RealGalleryPhoto) => p && !isLegacy194ImageUrl(p.url)
+        );
         return {
-          realPhotos: d.photosList,
+          realPhotos: cleaned,
           updatedAt: d.updatedAt || undefined,
         };
-      }
-    }
-    if (typeof window !== 'undefined') {
-      const local = localStorage.getItem('hung_decor_real_photos');
-      if (local !== null) {
-        try {
-          const parsed = JSON.parse(local);
-          if (Array.isArray(parsed)) {
-            return { realPhotos: parsed };
-          }
-        } catch (e) {
-          console.warn('Could not parse local real photos');
-        }
       }
     }
     return null;
@@ -287,16 +289,19 @@ export async function fetchRealPhotosFromFirestore(): Promise<{ realPhotos: Real
 // Save Real Customer Photos to Firestore
 export async function saveRealPhotosToFirestore(photosList: RealGalleryPhoto[]): Promise<boolean> {
   try {
+    const cleaned = (photosList || []).filter(
+      (p) => p && !isLegacy194ImageUrl(p.url)
+    );
     const docRef = doc(db, FIRESTORE_COLLECTION, GALLERY_REAL_PHOTOS_DOC);
     await setDoc(docRef, cleanUndefined({
-      photosList,
+      photosList: cleaned,
       version: GALLERY_VERSION,
       updatedAt: new Date().toISOString(),
     }), { merge: true });
 
     if (typeof window !== 'undefined') {
       try {
-        localStorage.setItem('hung_decor_real_photos', JSON.stringify(photosList));
+        localStorage.setItem('hung_decor_real_photos', JSON.stringify(cleaned));
       } catch (err) {
         console.warn('Could not cache real photos to localStorage:', err);
       }
@@ -979,42 +984,21 @@ export function isLegacy194Frame(frame: FrameSpecItem): boolean {
   return false;
 }
 
+export function stripLegacyFrameImages(frame: FrameSpecItem): FrameSpecItem {
+  const cleanedImages = (frame.images || []).filter(
+    img => img && !isLegacy194ImageUrl(img.url)
+  );
+  return {
+    ...frame,
+    images: cleanedImages,
+    hasRealPhotos: cleanedImages.length > 0,
+  };
+}
+
 export function migrateAndEnsureMikaFrames(framesList: FrameSpecItem[]): FrameSpecItem[] {
-  const migrated = framesList
+  const migrated = (framesList || [])
     .filter(f => !isLegacy194Frame(f))
-    .map(f => {
-      const copy = { ...f };
-      if (!copy.images || copy.images.length === 0) {
-        copy.hasRealPhotos = false;
-      } else {
-        copy.hasRealPhotos = true;
-      }
-      return copy;
-    });
-
-  // Ensure standard wooden/mika frames from defaultFrames are present without duplicating Titan M / Titan C
-  const existingCodes = new Set(migrated.map(f => (f.code || '').toLowerCase().trim()));
-  const existingIds = new Set(migrated.map(f => (f.id || '').toLowerCase().trim()));
-
-  defaultFrames.forEach(defFrame => {
-    if (isLegacy194Frame(defFrame)) return;
-    const defCode = (defFrame.code || '').toLowerCase().trim();
-    const defId = (defFrame.id || '').toLowerCase().trim();
-    if (!existingCodes.has(defCode) && !existingIds.has(defId)) {
-      migrated.push({ ...defFrame });
-    } else {
-      const targetIdx = migrated.findIndex(
-        f => (f.code || '').toLowerCase().trim() === defCode || (f.id || '').toLowerCase().trim() === defId
-      );
-      if (targetIdx !== -1 && (!migrated[targetIdx].images || migrated[targetIdx].images!.length === 0) && defFrame.images && defFrame.images.length > 0) {
-        migrated[targetIdx] = {
-          ...migrated[targetIdx],
-          hasRealPhotos: true,
-          images: defFrame.images
-        };
-      }
-    }
-  });
+    .map(f => stripLegacyFrameImages(f));
 
   const standardOrderMap: Record<string, number> = {
     'bo viền': 0,
@@ -1122,7 +1106,7 @@ export async function fetchFramesFromFirestore(): Promise<{ frames: FrameSpecIte
         if (item) {
           const resolvedId = item.id || d.id;
 
-          const fullItem: FrameSpecItem = {
+          const fullItem: FrameSpecItem = stripLegacyFrameImages({
             ...item,
             id: resolvedId,
             displayOrder: typeof item.displayOrder === 'number' ? item.displayOrder : 999,
@@ -1134,7 +1118,7 @@ export async function fetchFramesFromFirestore(): Promise<{ frames: FrameSpecIte
               id: n?.id || `note_${i}_${Date.now()}`,
               text: typeof n === 'string' ? n : n?.text || ''
             }))
-          };
+          });
 
           if (
             !isLegacy194Frame(fullItem) &&
@@ -1157,39 +1141,12 @@ export async function fetchFramesFromFirestore(): Promise<{ frames: FrameSpecIte
           updatedAt: new Date().toISOString()
         };
       }
+      return { frames: [], updatedAt: new Date().toISOString() };
     }
 
-    if (typeof window !== 'undefined') {
-      const local = localStorage.getItem('hung_decor_frames');
-      if (local) {
-        try {
-          const parsed = JSON.parse(local);
-          if (Array.isArray(parsed) && parsed.length > 0) {
-            const cleaned = migrateAndEnsureMikaFrames(parsed);
-            if (cleaned.length > 0) {
-              return { frames: cleaned };
-            }
-          }
-        } catch (e) {}
-      }
-    }
-    return null;
+    return { frames: [] };
   } catch (error) {
     console.warn('Could not fetch frames from Firestore collection:', error);
-    if (typeof window !== 'undefined') {
-      const local = localStorage.getItem('hung_decor_frames');
-      if (local) {
-        try {
-          const parsed = JSON.parse(local);
-          if (Array.isArray(parsed) && parsed.length > 0) {
-            const cleaned = migrateAndEnsureMikaFrames(parsed);
-            if (cleaned.length > 0) {
-              return { frames: cleaned };
-            }
-          }
-        } catch (e) {}
-      }
-    }
     return null;
   }
 }
@@ -1202,15 +1159,16 @@ export async function saveFramesToFirestore(framesList: FrameSpecItem[]): Promis
       .map((f: FrameSpecItem, idx: number) => {
         const rawId = f.id || f.code || `frame_${idx}`;
         const frameId = String(rawId).replace(/[^a-zA-Z0-9_-]/g, '_');
+        const cleaned = stripLegacyFrameImages(f);
         return {
-          ...f,
+          ...cleaned,
           id: frameId,
           displayOrder: idx, // Explicit order index
-          images: (f.images || []).slice(0, 4).map((img, i) => ({
+          images: (cleaned.images || []).slice(0, 4).map((img, i) => ({
             ...img,
             id: img.id || `img_${idx}_${i}_${Date.now()}`
           })),
-          notes: (f.notes || []).map((n: any, i: number) => ({
+          notes: (cleaned.notes || []).map((n: any, i: number) => ({
             id: n?.id || `note_${idx}_${i}_${Date.now()}`,
             text: typeof n === 'string' ? n : n?.text || ''
           }))

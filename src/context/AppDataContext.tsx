@@ -13,9 +13,7 @@ import {
   mikaPhoThongData as defaultMikaPhoThong,
   hdGuongSieuBongKhungData as defaultHdGuong,
   anh4KPricingData as defaultAnh4K,
-  frameReferenceGuide as defaultFrames,
-  b2bShopInfo2026 as defaultShopInfo,
-  defaultRealGalleryPhotos
+  b2bShopInfo2026 as defaultShopInfo
 } from '../data/tiemIn194Pricing2026';
 import {
   FullPricingState,
@@ -35,6 +33,8 @@ import {
   saveFramesToFirestore,
   deleteFrameFromFirestore,
   isLegacy194Frame,
+  isLegacy194ImageUrl,
+  stripLegacyFrameImages,
   migrateAndEnsureMikaFrames,
   purgeLegacy194FramesFromFirestoreAndStorage,
   fetchRealPhotosFromFirestore,
@@ -57,6 +57,10 @@ export const PRICING_CACHE_KEYS: Record<PricingMode, string> = {
   freelance: 'pricing_cache_freelance',
   retail: 'pricing_cache_retail',
 };
+
+export const FRAMES_CACHE_KEY = 'hung_decor_frames_cache';
+export const REAL_PHOTOS_CACHE_KEY = 'hung_decor_real_photos_cache';
+export const MEDIA_CACHE_VERSION = '2026_HUNG_DECOR_MEDIA_CLEAN_V1';
 
 export interface AppDataContextType {
   // Active client pricing mode (read synchronously from ?mode= before first render)
@@ -85,6 +89,7 @@ export interface AppDataContextType {
   
   // Frames
   frames: FrameSpecItem[];
+  isFramesLoading: boolean;
   setFrames: React.Dispatch<React.SetStateAction<FrameSpecItem[]>>;
   saveFrames: (newFrames?: FrameSpecItem[]) => Promise<boolean>;
   addFrame: (newFrame: FrameSpecItem) => Promise<boolean>;
@@ -104,6 +109,7 @@ export interface AppDataContextType {
 
   // Real Photos
   realPhotos: RealGalleryPhoto[];
+  isRealPhotosLoading: boolean;
   setRealPhotos: React.Dispatch<React.SetStateAction<RealGalleryPhoto[]>>;
   saveRealPhotos: (newPhotos?: RealGalleryPhoto[]) => Promise<boolean>;
 
@@ -155,22 +161,99 @@ const createEmptyRetailPricingShell = (): FullPricingState => ({
 });
 
 const normalizeFramesList = (list: FrameSpecItem[]): FrameSpecItem[] => {
-  const source = list && list.length > 0 ? list : defaultFrames;
-  const migrated = migrateAndEnsureMikaFrames(source);
+  if (!list || list.length === 0) return [];
+  const migrated = migrateAndEnsureMikaFrames(list);
 
-  return migrated.map((f, idx) => ({
-    ...f,
-    displayOrder: f.displayOrder ?? idx,
-    id: f.id || `frame_${f.code ? f.code.replace(/\s+/g, '_').toLowerCase() : idx}`,
-    images: (f.images || []).map((img, i) => ({
-      ...img,
-      id: img.id || `img_${idx}_${i}_${Date.now()}`
-    })),
-    notes: (f.notes || []).map((n: any, i: number) => ({
-      id: n?.id || `note_${idx}_${i}_${Date.now()}`,
-      text: typeof n === 'string' ? n : n?.text || ''
-    }))
-  }));
+  return migrated.map((f, idx) => {
+    const cleaned = stripLegacyFrameImages(f);
+    return {
+      ...cleaned,
+      displayOrder: cleaned.displayOrder ?? idx,
+      id: cleaned.id || `frame_${cleaned.code ? cleaned.code.replace(/\s+/g, '_').toLowerCase() : idx}`,
+      images: (cleaned.images || []).map((img, i) => ({
+        ...img,
+        id: img.id || `img_${idx}_${i}_${Date.now()}`
+      })),
+      notes: (cleaned.notes || []).map((n: any, i: number) => ({
+        id: n?.id || `note_${idx}_${i}_${Date.now()}`,
+        text: typeof n === 'string' ? n : n?.text || ''
+      }))
+    };
+  });
+};
+
+const readFramesCache = (): FrameSpecItem[] | null => {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = localStorage.getItem(FRAMES_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (
+      !parsed ||
+      typeof parsed !== 'object' ||
+      parsed.version !== MEDIA_CACHE_VERSION ||
+      !Array.isArray(parsed.data)
+    ) {
+      return null;
+    }
+    return normalizeFramesList(parsed.data);
+  } catch {
+    return null;
+  }
+};
+
+const writeFramesCache = (list: FrameSpecItem[]): void => {
+  if (typeof window === 'undefined') return;
+  try {
+    const cleaned = normalizeFramesList(list);
+    localStorage.setItem(
+      FRAMES_CACHE_KEY,
+      JSON.stringify({
+        version: MEDIA_CACHE_VERSION,
+        cachedAt: new Date().toISOString(),
+        data: cleaned,
+      })
+    );
+  } catch (e) {
+    console.warn(`Could not save ${FRAMES_CACHE_KEY} to localStorage:`, e);
+  }
+};
+
+const readRealPhotosCache = (): RealGalleryPhoto[] | null => {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = localStorage.getItem(REAL_PHOTOS_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (
+      !parsed ||
+      typeof parsed !== 'object' ||
+      parsed.version !== MEDIA_CACHE_VERSION ||
+      !Array.isArray(parsed.data)
+    ) {
+      return null;
+    }
+    return parsed.data.filter((p: RealGalleryPhoto) => p && !isLegacy194ImageUrl(p.url));
+  } catch {
+    return null;
+  }
+};
+
+const writeRealPhotosCache = (list: RealGalleryPhoto[]): void => {
+  if (typeof window === 'undefined') return;
+  try {
+    const cleaned = (list || []).filter((p) => p && !isLegacy194ImageUrl(p.url));
+    localStorage.setItem(
+      REAL_PHOTOS_CACHE_KEY,
+      JSON.stringify({
+        version: MEDIA_CACHE_VERSION,
+        cachedAt: new Date().toISOString(),
+        data: cleaned,
+      })
+    );
+  } catch (e) {
+    console.warn(`Could not save ${REAL_PHOTOS_CACHE_KEY} to localStorage:`, e);
+  }
 };
 
 const AppDataContext = createContext<AppDataContextType | undefined>(undefined);
@@ -245,8 +328,10 @@ export const AppDataProvider: React.FC<{ children: ReactNode }> = ({ children })
     return readModePricingCache('retail') !== null;
   });
 
-  const [frames, setFrames] = useState<FrameSpecItem[]>(() => normalizeFramesList(defaultFrames));
-  const [realPhotos, setRealPhotos] = useState<RealGalleryPhoto[]>(defaultRealGalleryPhotos);
+  const [frames, setFrames] = useState<FrameSpecItem[]>(() => readFramesCache() ?? []);
+  const [isFramesLoading, setIsFramesLoading] = useState<boolean>(() => readFramesCache() === null);
+  const [realPhotos, setRealPhotos] = useState<RealGalleryPhoto[]>(() => readRealPhotosCache() ?? []);
+  const [isRealPhotosLoading, setIsRealPhotosLoading] = useState<boolean>(() => readRealPhotosCache() === null);
   const [shopInfo, setShopInfo] = useState<B2BShopInfo>(initialShopInfo);
   const [adminPassword, setAdminPassword] = useState<string>('123456');
   const [isLoading, setIsLoading] = useState<boolean>(true);
@@ -274,6 +359,8 @@ export const AppDataProvider: React.FC<{ children: ReactNode }> = ({ children })
     setPricingMode(activeMode);
     setIsLoading(true);
     setIsPricingLoading(true);
+    if (readFramesCache() === null) setIsFramesLoading(true);
+    if (readRealPhotosCache() === null) setIsRealPhotosLoading(true);
     setPricingLoadError(null);
 
     try {
@@ -282,6 +369,13 @@ export const AppDataProvider: React.FC<{ children: ReactNode }> = ({ children })
         if (localVersion !== CACHE_VERSION) {
           localStorage.setItem('HUNG_DECOR_CACHE_VERSION', CACHE_VERSION);
         }
+        // Purge any stale legacy localStorage keys containing old 194 static frame URLs
+        ['hung_decor_frames', 'hung_decor_custom_frames', 'hung_decor_real_photos'].forEach((legacyKey) => {
+          const val = localStorage.getItem(legacyKey);
+          if (val && val.includes('/images/frames/')) {
+            localStorage.removeItem(legacyKey);
+          }
+        });
       }
 
       // Khởi động chỉ ĐỌC (Pure Read-Only) - TUYỆT ĐỐI không gọi setDoc/updateDoc/deleteDoc khi khách xem bảng giá
@@ -376,10 +470,39 @@ export const AppDataProvider: React.FC<{ children: ReactNode }> = ({ children })
         return { data: null as FullPricingState | null, fromFirestore: false };
       });
 
-      const framesPromise = fetchFramesFromFirestore();
+      const framesPromise = fetchFramesFromFirestore().then((framesResult) => {
+        if (framesResult && Array.isArray(framesResult.frames)) {
+          const cleanedFrames = normalizeFramesList(framesResult.frames);
+          setFrames(cleanedFrames);
+          writeFramesCache(cleanedFrames);
+          if (cleanedFrames.length > 0) {
+            hasFirestoreData = true;
+          }
+          if (framesResult.updatedAt && !lastUpdated) setLastUpdated(framesResult.updatedAt);
+        } else {
+          const cached = readFramesCache();
+          setFrames(cached ?? []);
+        }
+        setIsFramesLoading(false);
+        return framesResult;
+      });
       const shopPromise = fetchShopInfoFromFirestore();
       const pwdPromise = fetchAdminPasswordFromFirestore();
-      const realPhotosPromise = fetchRealPhotosFromFirestore();
+      const realPhotosPromise = fetchRealPhotosFromFirestore().then((realPhotosResult) => {
+        if (realPhotosResult && Array.isArray(realPhotosResult.realPhotos)) {
+          const cleanedPhotos = realPhotosResult.realPhotos.filter(
+            (p) => p && !isLegacy194ImageUrl(p.url)
+          );
+          setRealPhotos(cleanedPhotos);
+          writeRealPhotosCache(cleanedPhotos);
+          hasFirestoreData = true;
+        } else {
+          const cached = readRealPhotosCache();
+          setRealPhotos(cached ?? []);
+        }
+        setIsRealPhotosLoading(false);
+        return realPhotosResult;
+      });
 
       const [studioOutcome, freelanceOutcome] = await Promise.all([
         studioPromise,
@@ -410,7 +533,7 @@ export const AppDataProvider: React.FC<{ children: ReactNode }> = ({ children })
 
       setIsPricingLoading(false);
 
-      const [framesResult, shopResult, pwdResult, realPhotosResult] = await Promise.all([
+      const [, shopResult, pwdResult] = await Promise.all([
         framesPromise,
         shopPromise,
         pwdPromise,
@@ -419,23 +542,6 @@ export const AppDataProvider: React.FC<{ children: ReactNode }> = ({ children })
 
       if (pwdResult) {
         setAdminPassword(pwdResult);
-      }
-
-      if (framesResult && framesResult.frames && framesResult.frames.length > 0) {
-        const cleanedFrames = normalizeFramesList(framesResult.frames);
-        setFrames(cleanedFrames);
-        hasFirestoreData = true;
-        if (framesResult.updatedAt && !lastUpdated) setLastUpdated(framesResult.updatedAt);
-      } else {
-        const defaultNormalized = normalizeFramesList(defaultFrames);
-        setFrames(defaultNormalized);
-      }
-
-      if (realPhotosResult && Array.isArray(realPhotosResult.realPhotos)) {
-        setRealPhotos(realPhotosResult.realPhotos);
-        hasFirestoreData = true;
-      } else {
-        setRealPhotos([]);
       }
 
       if (shopResult) {
@@ -455,6 +561,8 @@ export const AppDataProvider: React.FC<{ children: ReactNode }> = ({ children })
       setDataSource('default');
     } finally {
       setIsPricingLoading(false);
+      setIsFramesLoading(false);
+      setIsRealPhotosLoading(false);
       setIsLoading(false);
     }
   };
@@ -551,6 +659,7 @@ export const AppDataProvider: React.FC<{ children: ReactNode }> = ({ children })
     try {
       await saveFramesToFirestore(toSave);
       setFrames(toSave);
+      writeFramesCache(toSave);
       setDataSource('firestore');
       setLastUpdated(new Date().toISOString());
       return true;
@@ -589,6 +698,7 @@ export const AppDataProvider: React.FC<{ children: ReactNode }> = ({ children })
       });
 
       const reordered = newFrames.map((f, idx) => ({ ...f, displayOrder: idx }));
+      writeFramesCache(reordered);
 
       if (deletedFrameId && auth?.currentUser) {
         deleteFrameFromFirestore(deletedFrameId).catch(err => {
@@ -627,6 +737,7 @@ export const AppDataProvider: React.FC<{ children: ReactNode }> = ({ children })
       currentNotes.splice(noteIdx, 1);
       targetFrame.notes = currentNotes;
       newFrames[targetIdx] = targetFrame;
+      writeFramesCache(newFrames);
       
       // Persist updated notes to Firestore if authenticated
       if (auth?.currentUser) {
@@ -815,6 +926,7 @@ export const AppDataProvider: React.FC<{ children: ReactNode }> = ({ children })
     try {
       await saveRealPhotosToFirestore(toSave);
       setRealPhotos(toSave);
+      writeRealPhotosCache(toSave);
       return true;
     } catch (e) {
       console.error('Save real photos failed', e);
@@ -877,6 +989,7 @@ export const AppDataProvider: React.FC<{ children: ReactNode }> = ({ children })
         deleteMaterialColumn,
         addMaterialColumn,
         frames,
+        isFramesLoading,
         setFrames,
         saveFrames: handleSaveFrames,
         addFrame: handleAddFrame,
@@ -885,6 +998,7 @@ export const AppDataProvider: React.FC<{ children: ReactNode }> = ({ children })
         deleteFrameNote,
         uploadFrameImage: handleUploadImage,
         realPhotos,
+        isRealPhotosLoading,
         setRealPhotos,
         saveRealPhotos: handleSaveRealPhotos,
         shopInfo,

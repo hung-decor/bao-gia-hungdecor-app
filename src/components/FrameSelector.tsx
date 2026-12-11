@@ -67,14 +67,17 @@ export const FrameSelector: React.FC<FrameSelectorProps> = ({
 
                 {/* Direct <img> Rendering with encodeURI - NO SVG MOCKUP */}
                 <div className="mt-3 space-y-2">
-                  <div className="relative aspect-[4/3] rounded-xl overflow-hidden bg-neutral-900 border border-[#EFEAE2]">
-                    <img
-                      src={encodeURI(rawUrl)}
-                      alt={`${item.name} - ${currentImage?.name || ''}`}
-                      className="w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-300"
-                      loading="lazy"
-                    />
-
+                  <div className="relative aspect-[4/3] rounded-xl overflow-hidden bg-neutral-900 border border-[#EFEAE2] flex items-center justify-center">
+                    {rawUrl ? (
+                      <img
+                        src={encodeURI(rawUrl)}
+                        alt={`${item.name} - ${currentImage?.name || ''}`}
+                        className="w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-300"
+                        loading="lazy"
+                      />
+                    ) : (
+                      <Camera className="w-7 h-7 text-[#E7C184]/70" />
+                    )}
                   </div>
 
                   {/* Multi-color Selector */}

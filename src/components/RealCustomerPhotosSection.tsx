@@ -3,7 +3,7 @@ import { useAppData } from '../context/AppDataContext';
 import { Camera, X, ChevronLeft, ChevronRight, Maximize2, Image as ImageIcon } from 'lucide-react';
 
 export const RealCustomerPhotosSection: React.FC = () => {
-  const { realPhotos } = useAppData();
+  const { realPhotos, isRealPhotosLoading } = useAppData();
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
 
   const activePhoto = lightboxIndex !== null ? realPhotos[lightboxIndex] : null;
@@ -38,7 +38,7 @@ export const RealCustomerPhotosSection: React.FC = () => {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [lightboxIndex, realPhotos.length]);
 
-  if (!realPhotos || realPhotos.length === 0) {
+  if (!isRealPhotosLoading && (!realPhotos || realPhotos.length === 0)) {
     return null;
   }
 
@@ -61,6 +61,27 @@ export const RealCustomerPhotosSection: React.FC = () => {
         </div>
 
         {/* Photos Grid: 3 cols on PC, 2 cols on Mobile, Aspect 2:3 vertical */}
+        {isRealPhotosLoading && realPhotos.length === 0 ? (
+          <div className="space-y-4 w-full max-w-full" role="status" aria-live="polite">
+            <div className="flex items-center justify-center gap-2.5 py-1 text-xs sm:text-sm font-semibold text-[#936B34]">
+              <span className="inline-block w-4 h-4 rounded-full border-2 border-[#936B34] border-t-transparent animate-spin" />
+              <span>Đang tải ảnh thực tế...</span>
+            </div>
+            <div className="grid grid-cols-2 md:grid-cols-3 gap-3 sm:gap-4 md:gap-6 w-full max-w-full">
+              {Array.from({ length: 6 }).map((_, idx) => (
+                <div
+                  key={`real-photo-skeleton-${idx}`}
+                  className="rounded-2xl border border-[#E7E2DA] overflow-hidden bg-[#EFEAE2] relative aspect-[2/3] animate-pulse"
+                >
+                  <div className="absolute inset-x-3 bottom-3 space-y-2">
+                    <div className="h-4 w-3/4 rounded bg-[#DDD4C7]" />
+                    <div className="h-3 w-1/2 rounded bg-[#E5DDD0]" />
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        ) : (
         <div className="grid grid-cols-2 md:grid-cols-3 gap-3 sm:gap-4 md:gap-6 w-full max-w-full">
           {realPhotos.map((photo, idx) => (
             <div
@@ -94,6 +115,7 @@ export const RealCustomerPhotosSection: React.FC = () => {
             </div>
           ))}
         </div>
+        )}
       </div>
 
       {/* Lightbox Fullscreen Modal */}
