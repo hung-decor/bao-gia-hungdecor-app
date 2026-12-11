@@ -98,11 +98,11 @@ export const FrameReferenceGuide: React.FC = () => {
     return [...rawFrames]
       .filter((f) => {
         if (isDuplicateDefaultTitanPlaceholder(f)) return false;
-        // Chế độ Khách Lẻ: chỉ hiển thị khung thuộc Tab 1. Ảnh Mika, ẩn hoàn toàn Album - Photobook
+        // Chế độ Khách Lẻ: ẩn hoàn toàn Album - Photobook, giữ toàn bộ mẫu khung thực tế từ Firestore
         if (isRetailView) {
-          return isTab1MikaFrame(f);
+          return !isAlbumFrameItem(f);
         }
-        // Chế độ Bảng Giá Sỉ Gốc Studio: hiển thị đầy đủ tất cả mẫu khung và Album - Photobook thực tế
+        // Chế độ Bảng Giá Sỉ Gốc Studio: hiển thị đầy đủ tất cả mẫu khung và Album - Photobook thực tế từ Firestore
         return true;
       })
       .sort((a, b) => (a.displayOrder ?? 0) - (b.displayOrder ?? 0));
@@ -245,7 +245,9 @@ export const FrameReferenceGuide: React.FC = () => {
                   : 'bg-[#F5EFEB] text-[#57534E] hover:bg-[#EFEAE2]'
               }`}
             >
-              Tất Cả Mẫu Khung ({frameReferenceGuide.length})
+              {isFramesLoading && frameReferenceGuide.length === 0
+                ? 'Tất Cả Mẫu Khung (...)'
+                : `Tất Cả Mẫu Khung (${frameReferenceGuide.length})`}
             </button>
             <button
               onClick={() => setFilterType('real_only')}
@@ -256,7 +258,11 @@ export const FrameReferenceGuide: React.FC = () => {
               }`}
             >
               <Camera className="w-3.5 h-3.5 text-emerald-600" />
-              <span>Chỉ Xem Mẫu Có Ảnh Chụp Thật ({frameReferenceGuide.filter(f => f.hasRealPhotos).length})</span>
+              <span>
+                {isFramesLoading && frameReferenceGuide.length === 0
+                  ? 'Chỉ Xem Mẫu Có Ảnh Chụp Thật (...)'
+                  : `Chỉ Xem Mẫu Có Ảnh Chụp Thật (${frameReferenceGuide.filter(f => f.hasRealPhotos).length})`}
+              </span>
             </button>
           </div>
         </div>
@@ -302,7 +308,7 @@ export const FrameReferenceGuide: React.FC = () => {
         ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 w-full max-w-full">
           {displayedFrames.map((item) => {
-            const originalIndex = frameReferenceGuide.findIndex(f => f.code === item.code);
+            const originalIndex = frameReferenceGuide.findIndex(f => (item.id && f.id === item.id) || f.code === item.code);
             const hasReal = item.hasRealPhotos && item.images && item.images.length > 0;
             const activeCardVariantIdx = cardVariantMap[item.code] || 0;
             const previewImg = hasReal ? (item.images![activeCardVariantIdx] || item.images![0]) : null;

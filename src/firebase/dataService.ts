@@ -995,29 +995,53 @@ export function stripLegacyFrameImages(frame: FrameSpecItem): FrameSpecItem {
   };
 }
 
-export function migrateAndEnsureMikaFrames(framesList: FrameSpecItem[]): FrameSpecItem[] {
-  const migrated = (framesList || [])
-    .filter(f => !isLegacy194Frame(f))
-    .map(f => stripLegacyFrameImages(f));
+function backfillMissingFrameMetadata(frame: FrameSpecItem, idx: number, fallbackId?: string): FrameSpecItem {
+  const cleaned = stripLegacyFrameImages(frame);
+  const resolvedId = cleaned.id || fallbackId || `frame_${cleaned.code ? cleaned.code.replace(/\s+/g, '_').toLowerCase() : idx}`;
+  const idLower = String(resolvedId).toLowerCase().trim();
+  const codeLower = String(cleaned.code || '').toLowerCase().trim();
 
-  const standardOrderMap: Record<string, number> = {
-    'bo viền': 0,
-    'khung kx': 1,
-    'khung ht10': 2,
-    'khung k12': 3,
-    'bản khung 2.5cm': 4,
-    'bản khung 4cm': 5,
-    'bản khung 8cm': 6,
-    'khung bản 10cm': 7,
-    'titan-m': 8,
-    'titan-c': 9,
+  // Only backfill missing text metadata (name/dimensions/description) from Hùng Decor's clean skeleton (which has images: []).
+  // Never drop Firestore frames and never inject legacy 194 image URLs.
+  const skeleton = defaultFrames.find(
+    (s) =>
+      (s.id && s.id.toLowerCase().trim() === idLower) ||
+      (codeLower && s.code.toLowerCase().trim() === codeLower)
+  );
+
+  const normalizedImages = (cleaned.images || []).map((img, i) => ({
+    ...img,
+    id: img.id || `img_${idx}_${i}`,
+  }));
+
+  const normalizedNotes = (cleaned.notes || []).map((n: any, i: number) => ({
+    id: n?.id || `note_${idx}_${i}`,
+    text: typeof n === 'string' ? n : n?.text || '',
+  }));
+
+  return {
+    ...cleaned,
+    id: resolvedId,
+    code: cleaned.code || skeleton?.code || resolvedId,
+    name: cleaned.name || skeleton?.name || cleaned.code || resolvedId,
+    dimensions: cleaned.dimensions ?? skeleton?.dimensions ?? '',
+    description: cleaned.description ?? skeleton?.description ?? '',
+    suitableFor: cleaned.suitableFor ?? skeleton?.suitableFor ?? '',
+    variants: cleaned.variants ?? skeleton?.variants ?? '',
+    displayOrder: typeof cleaned.displayOrder === 'number' ? cleaned.displayOrder : idx,
+    images: normalizedImages,
+    hasRealPhotos: normalizedImages.length > 0,
+    notes: normalizedNotes,
   };
+}
 
-  return migrated.sort((a, b) => {
-    const orderA = a.displayOrder ?? standardOrderMap[(a.code || '').toLowerCase().trim()] ?? 99;
-    const orderB = b.displayOrder ?? standardOrderMap[(b.code || '').toLowerCase().trim()] ?? 99;
-    return orderA - orderB;
-  });
+export function migrateAndEnsureMikaFrames(framesList: FrameSpecItem[]): FrameSpecItem[] {
+  if (!Array.isArray(framesList) || framesList.length === 0) return [];
+
+  return framesList
+    .filter((f): f is FrameSpecItem => Boolean(f && typeof f === 'object'))
+    .map((f, idx) => backfillMissingFrameMetadata(f, idx))
+    .sort((a, b) => (a.displayOrder ?? 0) - (b.displayOrder ?? 0));
 }
 
 export async function purgeLegacy194FramesFromFirestoreAndStorage(): Promise<void> {
@@ -1079,7 +1103,7 @@ export async function deleteFrameFromFirestore(frameId: string): Promise<boolean
           try {
             const parsed = JSON.parse(local);
             if (Array.isArray(parsed)) {
-              const filtered = parsed.filter((f: any) => f.id !== frameId && f.id !== docId && f.code !== frameId && !isLegacy194Frame(f));
+              const filtered = parsed.filter((f: any) => f.id !== frameId && f.id !== docId && f.code !== frameId);
               localStorage.setItem(key, JSON.stringify(filtered));
             }
           } catch (e) {}
@@ -1094,80 +1118,119 @@ export async function deleteFrameFromFirestore(frameId: string): Promise<boolean
 }
 
 // 3. Fetch Frames from Firestore (Purely read-only)
+// Checks both `hung_decor/frames` (public document with `framesList`) and `hung_decor_frame_items` collection
+// (plus `frames` collection as final fallback), returning ALL frames stored in Firestore directly.
 export async function fetchFramesFromFirestore(): Promise<{ frames: FrameSpecItem[]; updatedAt?: string } | null> {
-  try {
-    const colRef = collection(db, 'hung_decor_frame_items');
-    const snap = await getDocs(colRef);
-    if (!snap.empty) {
-      const frames: FrameSpecItem[] = [];
+  const fetchFromHungDecorDoc = async (): Promise<{ frames: FrameSpecItem[]; updatedAt?: string } | null> => {
+    try {
+      const docRef = doc(db, FIRESTORE_COLLECTION, FRAMES_DOC);
+      const snap = await getDoc(docRef);
+      if (!snap.exists()) return null;
+      const data = snap.data() as any;
+      const rawList: FrameSpecItem[] = Array.isArray(data?.framesList)
+        ? data.framesList
+        : Array.isArray(data?.frames)
+          ? data.frames
+          : [];
+      const normalized = rawList
+        .filter((item): item is FrameSpecItem => Boolean(item && typeof item === 'object'))
+        .map((item, idx) => backfillMissingFrameMetadata(item, idx))
+        .sort((a, b) => (a.displayOrder ?? 0) - (b.displayOrder ?? 0));
+      return {
+        frames: normalized,
+        updatedAt: typeof data?.updatedAt === 'string' ? data.updatedAt : undefined,
+      };
+    } catch (error) {
+      console.warn('Could not fetch frames from hung_decor/frames:', error);
+      return null;
+    }
+  };
 
-      snap.forEach(d => {
-        const item = d.data() as FrameSpecItem;
-        if (item) {
-          const resolvedId = item.id || d.id;
+  const fetchFromCollection = async (collectionName: string): Promise<{ frames: FrameSpecItem[]; updatedAt?: string } | null> => {
+    try {
+      const colRef = collection(db, collectionName);
+      const snap = await getDocs(colRef);
+      if (snap.empty) return { frames: [] };
 
-          const fullItem: FrameSpecItem = stripLegacyFrameImages({
-            ...item,
-            id: resolvedId,
-            displayOrder: typeof item.displayOrder === 'number' ? item.displayOrder : 999,
-            images: (item.images || []).map((img, i) => ({
-              ...img,
-              id: img.id || `img_${i}_${Date.now()}`
-            })),
-            notes: (item.notes || []).map((n: any, i: number) => ({
-              id: n?.id || `note_${i}_${Date.now()}`,
-              text: typeof n === 'string' ? n : n?.text || ''
-            }))
-          });
-
-          if (
-            !isLegacy194Frame(fullItem) &&
-            d.id !== 'frame_ttm' &&
-            d.id !== 'ttm' &&
-            d.id !== 'frame_ttc' &&
-            d.id !== 'ttc' &&
-            d.id !== 'frame_titan1' &&
-            d.id !== 'frame_titan2'
-          ) {
-            frames.push(fullItem);
+      let latestUpdatedAt: string | undefined;
+      const rawItems: Array<{ item: FrameSpecItem; docId: string }> = [];
+      snap.forEach((d) => {
+        const data = d.data() as FrameSpecItem & { updatedAt?: string };
+        if (data && typeof data === 'object') {
+          if (typeof data.updatedAt === 'string' && (!latestUpdatedAt || data.updatedAt > latestUpdatedAt)) {
+            latestUpdatedAt = data.updatedAt;
           }
+          rawItems.push({ item: data, docId: d.id });
         }
       });
 
-      if (frames.length > 0) {
-        const completeFrames = migrateAndEnsureMikaFrames(frames);
-        return {
-          frames: completeFrames,
-          updatedAt: new Date().toISOString()
-        };
-      }
-      return { frames: [], updatedAt: new Date().toISOString() };
-    }
+      const normalized = rawItems
+        .map(({ item, docId }, idx) => backfillMissingFrameMetadata(item, idx, docId))
+        .sort((a, b) => (a.displayOrder ?? 0) - (b.displayOrder ?? 0));
 
-    return { frames: [] };
-  } catch (error) {
-    console.warn('Could not fetch frames from Firestore collection:', error);
-    return null;
+      return {
+        frames: normalized,
+        updatedAt: latestUpdatedAt,
+      };
+    } catch {
+      // Collection may be restricted by Firestore security rules for public visitors; silently fall back.
+      return null;
+    }
+  };
+
+  const [docResult, itemsColResult] = await Promise.all([
+    fetchFromHungDecorDoc(),
+    fetchFromCollection('hung_decor_frame_items'),
+  ]);
+
+  const hasDocFrames = Boolean(docResult && docResult.frames.length > 0);
+  const hasColFrames = Boolean(itemsColResult && itemsColResult.frames.length > 0);
+
+  if (hasColFrames && hasDocFrames) {
+    // Both sources readable & populated: pick whichever was updated more recently
+    const colTime = itemsColResult!.updatedAt ? Date.parse(itemsColResult!.updatedAt) : 0;
+    const docTime = docResult!.updatedAt ? Date.parse(docResult!.updatedAt) : 0;
+    return colTime >= docTime ? itemsColResult! : docResult!;
   }
+
+  if (hasColFrames) {
+    return itemsColResult!;
+  }
+
+  if (hasDocFrames) {
+    return docResult!;
+  }
+
+  // Final fallback: check top-level `frames` collection if neither of the above returned items
+  const legacyColResult = await fetchFromCollection('frames');
+  if (legacyColResult && legacyColResult.frames.length > 0) {
+    return legacyColResult;
+  }
+
+  if (docResult) return docResult;
+  if (itemsColResult) return itemsColResult;
+  return null;
 }
 
 // 4. Save Frames to Firestore
 export async function saveFramesToFirestore(framesList: FrameSpecItem[]): Promise<boolean> {
   try {
     const normalized = (framesList || [])
-      .filter(f => !isLegacy194Frame(f))
+      .filter((f): f is FrameSpecItem => Boolean(f && typeof f === 'object'))
       .map((f: FrameSpecItem, idx: number) => {
         const rawId = f.id || f.code || `frame_${idx}`;
         const frameId = String(rawId).replace(/[^a-zA-Z0-9_-]/g, '_');
         const cleaned = stripLegacyFrameImages(f);
+        const normalizedImages = (cleaned.images || []).slice(0, 4).map((img, i) => ({
+          ...img,
+          id: img.id || `img_${idx}_${i}_${Date.now()}`
+        }));
         return {
           ...cleaned,
           id: frameId,
           displayOrder: idx, // Explicit order index
-          images: (cleaned.images || []).slice(0, 4).map((img, i) => ({
-            ...img,
-            id: img.id || `img_${idx}_${i}_${Date.now()}`
-          })),
+          hasRealPhotos: normalizedImages.length > 0,
+          images: normalizedImages,
           notes: (cleaned.notes || []).map((n: any, i: number) => ({
             id: n?.id || `note_${idx}_${i}_${Date.now()}`,
             text: typeof n === 'string' ? n : n?.text || ''
@@ -1175,31 +1238,47 @@ export async function saveFramesToFirestore(framesList: FrameSpecItem[]): Promis
         };
       });
 
-    // Fetch existing document IDs in 'hung_decor_frame_items'
-    const colRef = collection(db, 'hung_decor_frame_items');
-    const existingSnap = await getDocs(colRef);
-    const currentDocIds = new Set(normalized.map(f => f.id));
+    const nowIso = new Date().toISOString();
 
-    // Permanently delete any Firestore document that is no longer in normalized
-    const deletePromises: Promise<void>[] = [];
-    existingSnap.forEach(d => {
-      if (!currentDocIds.has(d.id)) {
-        deletePromises.push(deleteDoc(doc(db, 'hung_decor_frame_items', d.id)));
-      }
-    });
-    await Promise.all(deletePromises);
-
-    // Save each current frame with its explicit displayOrder
-    const savePromises = normalized.map(frame => {
-      const docId = frame.id;
-      const itemRef = doc(db, 'hung_decor_frame_items', docId);
-      return setDoc(itemRef, cleanUndefined({
-        ...frame,
-        updatedAt: new Date().toISOString()
+    const saveToDocPromise = (async () => {
+      const docRef = doc(db, FIRESTORE_COLLECTION, FRAMES_DOC);
+      await setDoc(docRef, cleanUndefined({
+        framesList: normalized,
+        updatedAt: nowIso,
       }), { merge: true });
-    });
+    })();
 
-    await Promise.all(savePromises);
+    const saveToCollectionPromise = (async () => {
+      const colRef = collection(db, 'hung_decor_frame_items');
+      const existingSnap = await getDocs(colRef);
+      const currentDocIds = new Set(normalized.map(f => f.id));
+
+      const deletePromises: Promise<void>[] = [];
+      existingSnap.forEach(d => {
+        if (!currentDocIds.has(d.id)) {
+          deletePromises.push(deleteDoc(doc(db, 'hung_decor_frame_items', d.id)));
+        }
+      });
+      await Promise.all(deletePromises);
+
+      const savePromises = normalized.map(frame => {
+        const docId = frame.id;
+        const itemRef = doc(db, 'hung_decor_frame_items', docId);
+        return setDoc(itemRef, cleanUndefined({
+          ...frame,
+          updatedAt: nowIso
+        }), { merge: true });
+      });
+
+      await Promise.all(savePromises);
+    })();
+
+    const results = await Promise.allSettled([saveToDocPromise, saveToCollectionPromise]);
+    const anySucceeded = results.some(r => r.status === 'fulfilled');
+    if (!anySucceeded) {
+      const firstErr = results.find((r): r is PromiseRejectedResult => r.status === 'rejected')?.reason;
+      throw firstErr || new Error('Could not save frames to Firestore');
+    }
 
     if (typeof window !== 'undefined') {
       try {
@@ -1211,7 +1290,7 @@ export async function saveFramesToFirestore(framesList: FrameSpecItem[]): Promis
 
     return true;
   } catch (error) {
-    console.error('Error saving frames to Firestore collection:', error);
+    console.error('Error saving frames to Firestore:', error);
     throw error;
   }
 }

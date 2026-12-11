@@ -60,7 +60,7 @@ export const PRICING_CACHE_KEYS: Record<PricingMode, string> = {
 
 export const FRAMES_CACHE_KEY = 'hung_decor_frames_cache';
 export const REAL_PHOTOS_CACHE_KEY = 'hung_decor_real_photos_cache';
-export const MEDIA_CACHE_VERSION = '2026_HUNG_DECOR_MEDIA_CLEAN_V1';
+export const MEDIA_CACHE_VERSION = '2026_HUNG_DECOR_MEDIA_CLEAN_V2';
 
 export interface AppDataContextType {
   // Active client pricing mode (read synchronously from ?mode= before first render)
@@ -162,20 +162,20 @@ const createEmptyRetailPricingShell = (): FullPricingState => ({
 
 const normalizeFramesList = (list: FrameSpecItem[]): FrameSpecItem[] => {
   if (!list || list.length === 0) return [];
-  const migrated = migrateAndEnsureMikaFrames(list);
+  const normalized = migrateAndEnsureMikaFrames(list);
 
-  return migrated.map((f, idx) => {
+  return normalized.map((f, idx) => {
     const cleaned = stripLegacyFrameImages(f);
     return {
       ...cleaned,
-      displayOrder: cleaned.displayOrder ?? idx,
+      displayOrder: typeof cleaned.displayOrder === 'number' ? cleaned.displayOrder : idx,
       id: cleaned.id || `frame_${cleaned.code ? cleaned.code.replace(/\s+/g, '_').toLowerCase() : idx}`,
       images: (cleaned.images || []).map((img, i) => ({
         ...img,
-        id: img.id || `img_${idx}_${i}_${Date.now()}`
+        id: img.id || `img_${idx}_${i}`
       })),
       notes: (cleaned.notes || []).map((n: any, i: number) => ({
-        id: n?.id || `note_${idx}_${i}_${Date.now()}`,
+        id: n?.id || `note_${idx}_${i}`,
         text: typeof n === 'string' ? n : n?.text || ''
       }))
     };
@@ -192,11 +192,13 @@ const readFramesCache = (): FrameSpecItem[] | null => {
       !parsed ||
       typeof parsed !== 'object' ||
       parsed.version !== MEDIA_CACHE_VERSION ||
-      !Array.isArray(parsed.data)
+      !Array.isArray(parsed.data) ||
+      parsed.data.length === 0
     ) {
       return null;
     }
-    return normalizeFramesList(parsed.data);
+    const normalized = normalizeFramesList(parsed.data);
+    return normalized.length > 0 ? normalized : null;
   } catch {
     return null;
   }
@@ -206,6 +208,10 @@ const writeFramesCache = (list: FrameSpecItem[]): void => {
   if (typeof window === 'undefined') return;
   try {
     const cleaned = normalizeFramesList(list);
+    if (cleaned.length === 0) {
+      localStorage.removeItem(FRAMES_CACHE_KEY);
+      return;
+    }
     localStorage.setItem(
       FRAMES_CACHE_KEY,
       JSON.stringify({
